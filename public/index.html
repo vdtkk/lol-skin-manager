@@ -55,6 +55,7 @@
           <option value="Tank">Tank</option>
         </select>
         <input id="skin-search" type="text" placeholder="Seçili şampiyonun kostümlerinde ara..." />
+        <button id="btn-owned-only" class="btn">Sadece Sahip Olduklarım</button>
       </div>
 
       <div class="catalog-layout">
@@ -87,9 +88,14 @@
         <div class="kpi"><div class="label">Favoriler</div><div id="col-fav" class="val">0</div></div>
         <div class="kpi"><div class="label">Aktif Loadout</div><div id="col-equipped" class="val">0</div></div>
       </div>
-      <div class="panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <strong style="font-size:14px;">Kayıtlı Şampiyon Loadout'ları (data/loadout.json)</strong>
+      <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="controls" style="justify-content:space-between;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn primary col-filter-btn" data-col-filter="owned">Sahip Olduklarım</button>
+            <button class="btn col-filter-btn" data-col-filter="favorites">Favoriler</button>
+            <button class="btn col-filter-btn" data-col-filter="equipped">Aktif Loadout</button>
+          </div>
+          <input id="collection-search" type="text" placeholder="Kostüm veya şampiyon ara..." style="max-width:300px;" />
         </div>
         <div id="loadout-grid" class="skin-grid"></div>
       </div>

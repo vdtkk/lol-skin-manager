@@ -7,9 +7,13 @@ const state = {
   champSearch: '',
   roleFilter: 'all',
   skinSearch: '',
+  ownedOnly: false,
+  collectionFilter: 'owned',
+  collectionSearch: '',
   owned: new Set(),
   favorites: new Set(),
   equipped: {},
+  skinNames: {},
   demoMode: false
 };
 
@@ -29,6 +33,7 @@ async function loadLoadout() {
     state.owned = new Set(data.owned || []);
     state.favorites = new Set(data.favorites || []);
     state.equipped = data.equipped || {};
+    state.skinNames = data.skinNames || {};
   } catch {}
   document.getElementById('owned-badge').textContent = state.owned.size;
 }
@@ -42,7 +47,8 @@ async function saveLoadout() {
       body: JSON.stringify({
         owned: [...state.owned],
         favorites: [...state.favorites],
-        equipped: state.equipped
+        equipped: state.equipped,
+        skinNames: state.skinNames
       })
     });
   } catch {}
@@ -70,26 +76,43 @@ async function initDataDragon() {
   }
 }
 
+function getOwnedCountForChamp(champId) {
+  const prefix = `${champId}_`;
+  let count = 0;
+  state.owned.forEach((k) => {
+    if (k.startsWith(prefix)) count++;
+  });
+  return count;
+}
+
 function renderChampionList() {
   const q = state.champSearch.trim().toLowerCase();
   const filtered = state.champions.filter((c) => {
     if (state.roleFilter !== 'all' && !(c.tags || []).includes(state.roleFilter)) return false;
+    if (state.ownedOnly && getOwnedCountForChamp(c.id) === 0) return false;
     if (q && !c.name.toLowerCase().includes(q) && !c.id.toLowerCase().includes(q)) return false;
     return true;
   });
 
   document.getElementById('champ-count').textContent = filtered.length;
   const listEl = document.getElementById('champ-list');
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<p style="font-size:12px;color:var(--muted);padding:8px;">Eşleşen şampiyon bulunamadı.</p>`;
+    return;
+  }
+
   listEl.innerHTML = filtered
     .map((c) => {
       const icon = `https://ddragon.leagueoflegends.com/cdn/${state.version}/img/champion/${c.id}.png`;
+      const ownedCount = getOwnedCountForChamp(c.id);
       return `
         <div class="champ-item ${c.id === state.selectedChampId ? 'active' : ''}" data-id="${c.id}">
           <img src="${icon}" alt="${c.name}" loading="lazy" />
-          <div>
+          <div style="flex:1;min-width:0;">
             <div class="name">${c.name}</div>
             <div class="sub">${c.title}</div>
           </div>
+          ${ownedCount > 0 ? `<span style="font-size:11px;color:var(--green);font-weight:600;">${ownedCount}</span>` : ''}
         </div>
       `;
     })
@@ -100,7 +123,7 @@ function renderChampionList() {
   });
 }
 
-async function selectChampion(champId) {
+async function selectChampion(champId, preferredSkinNum = null) {
   state.selectedChampId = champId;
   renderChampionList();
 
@@ -116,7 +139,11 @@ async function selectChampion(champId) {
   }
 
   const champ = state.champDetailCache[champId];
-  state.selectedSkin = champ.skins[0];
+  if (preferredSkinNum !== null) {
+    state.selectedSkin = champ.skins.find((s) => s.num === preferredSkinNum) || champ.skins[0];
+  } else {
+    state.selectedSkin = champ.skins[0];
+  }
   renderSkins(champ);
   renderPreview(champ, state.selectedSkin);
 }
@@ -128,6 +155,8 @@ function skinKey(champId, skinNum) {
 function renderSkins(champ) {
   const q = state.skinSearch.trim().toLowerCase();
   const skins = champ.skins.filter((s) => {
+    const key = skinKey(champ.id, s.num);
+    if (state.ownedOnly && !state.owned.has(key)) return false;
     const label = s.num === 0 ? `Klasik ${champ.name}` : s.name;
     return !q || label.toLowerCase().includes(q);
   });
@@ -136,6 +165,11 @@ function renderSkins(champ) {
   document.getElementById('skin-count').textContent = `${skins.length} kostüm`;
 
   const grid = document.getElementById('skin-grid');
+  if (skins.length === 0) {
+    grid.innerHTML = `<p style="font-size:12px;color:var(--muted);grid-column:1/-1;">Bu filtreye uyan kostüm yok.</p>`;
+    return;
+  }
+
   grid.innerHTML = skins
     .map((s) => {
       const key = skinKey(champ.id, s.num);
@@ -224,24 +258,64 @@ function renderPreview(champ, skin) {
 function renderCollection() {
   document.getElementById('col-owned').textContent = state.owned.size;
   document.getElementById('col-fav').textContent = state.favorites.size;
-  const entries = Object.entries(state.equipped);
-  document.getElementById('col-equipped').textContent = entries.length;
+  const equippedEntries = Object.entries(state.equipped);
+  document.getElementById('col-equipped').textContent = equippedEntries.length;
+
+  let keys = [];
+  if (state.collectionFilter === 'owned') {
+    keys = [...state.owned];
+  } else if (state.collectionFilter === 'favorites') {
+    keys = [...state.favorites];
+  } else {
+    keys = equippedEntries.map(([, key]) => key);
+  }
+
+  const q = state.collectionSearch.trim().toLowerCase();
+  const items = keys
+    .map((key) => {
+      const lastUnderscore = key.lastIndexOf('_');
+      const champId = lastUnderscore > 0 ? key.slice(0, lastUnderscore) : key;
+      const skinNum = lastUnderscore > 0 ? Number(key.slice(lastUnderscore + 1)) : 0;
+      const champObj = state.champions.find((c) => c.id === champId);
+      const champName = champObj ? champObj.name : champId;
+      const skinLabel = state.skinNames[key] || (skinNum === 0 ? `Klasik ${champName}` : `${champName} #${skinNum}`);
+      return { key, champId, champName, skinNum, skinLabel };
+    })
+    .filter((item) => {
+      if (!q) return true;
+      return (
+        item.skinLabel.toLowerCase().includes(q) ||
+        item.champName.toLowerCase().includes(q) ||
+        item.champId.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => a.champName.localeCompare(b.champName, 'tr') || a.skinNum - b.skinNum);
 
   const grid = document.getElementById('loadout-grid');
-  if (entries.length === 0) {
-    grid.innerHTML = `<p style="font-size:12px;color:var(--muted);">Henüz aktif loadout seçilmedi.</p>`;
+  if (items.length === 0) {
+    const emptyMsg =
+      state.collectionFilter === 'owned'
+        ? 'Henüz sahip olunan kostüm yok. Katalog sekmesinden "İstemciden Skinleri Oku (LCU)" butonuna tıkla.'
+        : state.collectionFilter === 'favorites'
+        ? 'Henüz favori kostüm eklenmedi.'
+        : 'Henüz aktif loadout seçilmedi.';
+    grid.innerHTML = `<p style="font-size:12px;color:var(--muted);grid-column:1/-1;">${emptyMsg}</p>`;
     return;
   }
 
-  grid.innerHTML = entries
-    .map(([champId, key]) => {
-      const splash = `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}.jpg`;
+  grid.innerHTML = items
+    .map((item) => {
+      const splash = `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${item.key}.jpg`;
+      const isEquipped = state.equipped[item.champId] === item.key;
+      const isFav = state.favorites.has(item.key);
       return `
-        <div class="skin-card" data-champ="${champId}">
-          <img src="${splash}" alt="${champId}" />
+        <div class="skin-card" data-champ="${item.champId}" data-num="${item.skinNum}">
+          <img src="${splash}" alt="${item.skinLabel}" loading="lazy" />
           <div class="meta">
-            <span class="title">${champId} (${key})</span>
-            <span style="font-size:11px;color:var(--green);">Aktif</span>
+            <span class="title" title="${item.skinLabel}">${item.skinLabel}</span>
+            <span style="font-size:11px;color:${isEquipped ? 'var(--green)' : 'var(--muted)'};">
+              ${isEquipped ? 'Aktif' : isFav ? '★' : item.champName}
+            </span>
           </div>
         </div>
       `;
@@ -251,7 +325,7 @@ function renderCollection() {
   grid.querySelectorAll('.skin-card').forEach((card) => {
     card.addEventListener('click', () => {
       switchTab('catalog');
-      selectChampion(card.dataset.champ);
+      selectChampion(card.dataset.champ, Number(card.dataset.num));
     });
   });
 }
@@ -416,19 +490,24 @@ async function syncSkinsFromLCU() {
     (json.ownedSkins || []).forEach((s) => {
       const champId = keyToChampId[s.championKey];
       if (champId) {
-        state.owned.add(`${champId}_${s.skinNum}`);
+        const key = `${champId}_${s.skinNum}`;
+        state.owned.add(key);
+        if (s.name) state.skinNames[key] = s.name;
         imported++;
       }
     });
 
     await saveLoadout();
+    renderChampionList();
     const champ = state.champDetailCache[state.selectedChampId];
     if (champ) renderSkins(champ);
+    state.collectionFilter = 'owned';
     renderCollection();
 
     const who = json.summoner && json.summoner.name ? json.summoner.name : 'Hesap';
     statusEl.textContent = `${who}: ${imported} kostüm senkronize edildi`;
-    toast(`${who} hesabından ${imported} kostüm okundu!`);
+    toast(`${who} hesabından ${imported} kostüm okundu! Koleksiyon sekmesinde listeleniyor.`);
+    switchTab('collection');
   } catch {
     statusEl.textContent = 'Sunucu hatası';
     toast('LCU okunurken hata oluştu.');
@@ -436,6 +515,29 @@ async function syncSkinsFromLCU() {
 }
 
 document.getElementById('btn-sync-lcu').addEventListener('click', syncSkinsFromLCU);
+
+document.getElementById('btn-owned-only').addEventListener('click', (e) => {
+  state.ownedOnly = !state.ownedOnly;
+  e.target.classList.toggle('primary', state.ownedOnly);
+  renderChampionList();
+  const champ = state.champDetailCache[state.selectedChampId];
+  if (champ) renderSkins(champ);
+});
+
+document.querySelectorAll('.col-filter-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.collectionFilter = btn.dataset.colFilter;
+    document.querySelectorAll('.col-filter-btn').forEach((b) => {
+      b.classList.toggle('primary', b.dataset.colFilter === state.collectionFilter);
+    });
+    renderCollection();
+  });
+});
+
+document.getElementById('collection-search').addEventListener('input', (e) => {
+  state.collectionSearch = e.target.value;
+  renderCollection();
+});
 
 // ---------- INIT ----------
 loadLoadout().then(initDataDragon);

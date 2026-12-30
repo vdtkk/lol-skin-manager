@@ -157,7 +157,7 @@ function readLoadout() {
       return JSON.parse(fs.readFileSync(LOADOUT_FILE, 'utf8'));
     }
   } catch {}
-  return { owned: [], favorites: [], equipped: {} };
+  return { owned: [], favorites: [], equipped: {}, skinNames: {} };
 }
 
 function writeLoadout(payload) {
@@ -207,7 +207,8 @@ const server = http.createServer(async (req, res) => {
         const clean = {
           owned: Array.isArray(parsed.owned) ? parsed.owned : [],
           favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
-          equipped: parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {}
+          equipped: parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {},
+          skinNames: parsed.skinNames && typeof parsed.skinNames === 'object' ? parsed.skinNames : {}
         };
         writeLoadout(clean);
         sendJson(res, 200, { ok: true });

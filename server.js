@@ -59,6 +59,98 @@ function fetchLiveClientData() {
   });
 }
 
+const DEFAULT_LOL_PATH = process.env.LOL_PATH || 'C:\\Riot Games\\League of Legends';
+
+function lcuRequest(port, password, endpoint) {
+  return new Promise((resolve, reject) => {
+    const auth = Buffer.from(`riot:${password}`).toString('base64');
+    const req = https.get(
+      `https://127.0.0.1:${port}${endpoint}`,
+      {
+        agent: liveClientAgent,
+        timeout: 3000,
+        headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' }
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            return reject(new Error(`LCU HTTP ${res.statusCode}`));
+          }
+          try {
+            resolve(JSON.parse(body));
+          } catch {
+            reject(new Error('LCU JSON ayrıştırma hatası'));
+          }
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('LCU zaman aşımı'));
+    });
+    req.on('error', (err) => reject(err));
+  });
+}
+
+async function fetchOwnedSkinsFromLCU(lolPath) {
+  const targetDir = (lolPath || DEFAULT_LOL_PATH).trim();
+  const lockfilePath = path.join(targetDir, 'lockfile');
+
+  if (!fs.existsSync(lockfilePath)) {
+    return {
+      connected: false,
+      lockfilePath,
+      reason: `League Client açık değil veya lockfile bulunamadı: ${lockfilePath}`
+    };
+  }
+
+  try {
+    const raw = fs.readFileSync(lockfilePath, 'utf8').trim();
+    const parts = raw.split(':');
+    if (parts.length < 5) {
+      return { connected: false, lockfilePath, reason: 'Geçersiz lockfile formatı' };
+    }
+    const port = parts[2];
+    const password = parts[3];
+
+    const summoner = await lcuRequest(port, password, '/lol-summoner/v1/current-summoner');
+    const summonerId = summoner.summonerId;
+    const skins = await lcuRequest(
+      port,
+      password,
+      `/lol-champions/v1/inventories/${summonerId}/skins-minimal`
+    );
+
+    const ownedSkins = (Array.isArray(skins) ? skins : [])
+      .filter((s) => s && s.ownership && s.ownership.owned)
+      .map((s) => ({
+        skinId: s.id,
+        championKey: String(s.championId),
+        skinNum: s.id % 1000,
+        name: s.name || ''
+      }));
+
+    return {
+      connected: true,
+      lockfilePath,
+      summoner: {
+        name: summoner.gameName ? `${summoner.gameName}#${summoner.tagLine || ''}` : summoner.displayName,
+        level: summoner.summonerLevel
+      },
+      totalOwned: ownedSkins.length,
+      ownedSkins
+    };
+  } catch (err) {
+    return {
+      connected: false,
+      lockfilePath,
+      reason: `League Client API'ye bağlanılamadı: ${err.message}`
+    };
+  }
+}
+
 function readLoadout() {
   try {
     if (fs.existsSync(LOADOUT_FILE)) {
@@ -82,11 +174,19 @@ function sendJson(res, status, obj) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+  const parsedUrl = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+  const urlPath = parsedUrl.pathname;
 
-  // API: Live Client Data proxy
+  // API: Live Client Data proxy (127.0.0.1:2999)
   if (urlPath === '/api/live' && req.method === 'GET') {
     const result = await fetchLiveClientData();
+    return sendJson(res, 200, result);
+  }
+
+  // API: League Client (LCU) owned skins reader via lockfile
+  if (urlPath === '/api/lcu/skins' && req.method === 'GET') {
+    const customPath = parsedUrl.searchParams.get('path') || DEFAULT_LOL_PATH;
+    const result = await fetchOwnedSkinsFromLCU(customPath);
     return sendJson(res, 200, result);
   }
 

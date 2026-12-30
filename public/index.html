@@ -31,6 +31,18 @@
 
     <!-- TAB 1: CATALOG -->
     <section id="tab-catalog" style="display:flex;flex-direction:column;gap:14px;">
+      <!-- LCU Client Sync Bar -->
+      <div class="panel controls" style="justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:260px;">
+          <span style="font-size:12px;color:var(--muted);white-space:nowrap;">LoL Klasörü:</span>
+          <input id="lol-path-input" type="text" value="C:\Riot Games\League of Legends" />
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="lcu-status" style="font-size:12px;color:var(--muted);">İstemciden okunmadı</span>
+          <button id="btn-sync-lcu" class="btn primary">İstemciden Skinleri Oku (LCU)</button>
+        </div>
+      </div>
+
       <div class="panel controls">
         <input id="champ-search" type="text" placeholder="Şampiyon ara (örn. Yasuo, Ahri, Jinx, Zed)..." />
         <select id="role-filter">

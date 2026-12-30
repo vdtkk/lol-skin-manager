@@ -391,6 +391,52 @@ document.getElementById('btn-demo-mode').addEventListener('click', (e) => {
 
 document.getElementById('btn-refresh-live').addEventListener('click', pollLive);
 
+async function syncSkinsFromLCU() {
+  const pathInput = document.getElementById('lol-path-input');
+  const statusEl = document.getElementById('lcu-status');
+  const lolPath = (pathInput.value || 'C:\\Riot Games\\League of Legends').trim();
+
+  statusEl.textContent = 'League Client okunuyor...';
+  try {
+    const res = await fetch(`/api/lcu/skins?path=${encodeURIComponent(lolPath)}`);
+    const json = await res.json();
+    if (!json.connected) {
+      statusEl.textContent = json.reason || 'Bağlanılamadı';
+      toast(json.reason || 'League Client açık değil.');
+      return;
+    }
+
+    // Map numeric champion key -> Data Dragon champion id
+    const keyToChampId = {};
+    state.champions.forEach((c) => {
+      keyToChampId[String(c.key)] = c.id;
+    });
+
+    let imported = 0;
+    (json.ownedSkins || []).forEach((s) => {
+      const champId = keyToChampId[s.championKey];
+      if (champId) {
+        state.owned.add(`${champId}_${s.skinNum}`);
+        imported++;
+      }
+    });
+
+    await saveLoadout();
+    const champ = state.champDetailCache[state.selectedChampId];
+    if (champ) renderSkins(champ);
+    renderCollection();
+
+    const who = json.summoner && json.summoner.name ? json.summoner.name : 'Hesap';
+    statusEl.textContent = `${who}: ${imported} kostüm senkronize edildi`;
+    toast(`${who} hesabından ${imported} kostüm okundu!`);
+  } catch {
+    statusEl.textContent = 'Sunucu hatası';
+    toast('LCU okunurken hata oluştu.');
+  }
+}
+
+document.getElementById('btn-sync-lcu').addEventListener('click', syncSkinsFromLCU);
+
 // ---------- INIT ----------
 loadLoadout().then(initDataDragon);
 setInterval(pollLive, 2000);
